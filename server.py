@@ -25,18 +25,21 @@ import urllib.request
 
 SERVER_INFO = {
     "name": "tcoaudit-mcp",
-    "version": "1.0.0"
+    "version": "1.1.0"
 }
+
+# ECB reference rate checked 2026-12-03 (matches site/rate-cards.md and site/tools/tco-calculator.js)
+EUR_TO_USD_RATE = 1.0827
 
 TOOLS = [
     {
         "name": "calculate_saas_tco",
-        "description": "Calculate 12- and 36-month B2B SaaS Total Cost of Ownership comparing Zapier and legacy CRMs against n8n, Make, Railway self-hosting, Brevo, and Systeme.io.",
+        "description": "Calculate 12- and 36-month B2B SaaS Total Cost of Ownership comparing Zapier and an illustrative contact-priced CRM against Make.com, n8n Cloud (EUR), Railway Pro infrastructure, Brevo, and Systeme.io.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "monthly_tasks": {"type": "integer", "description": "Monthly automation steps/tasks (e.g. 50000)"},
-                "steps_per_workflow": {"type": "integer", "description": "Average steps per workflow run (default 5)"},
+                "monthly_tasks": {"type": "integer", "description": "Monthly billable automation steps/credits (e.g. 50000)"},
+                "steps_per_workflow": {"type": "integer", "description": "Average billed steps per workflow run (default 5)"},
                 "contacts": {"type": "integer", "description": "Active CRM/email contacts (e.g. 25000)"},
                 "emails_per_contact": {"type": "integer", "description": "Monthly emails sent per contact (default 4)"}
             },
@@ -45,7 +48,7 @@ TOOLS = [
     },
     {
         "name": "check_url_geo_readiness",
-        "description": "Inspect a public website URL for origin TTFB latency, canonical tag, JSON-LD schema, and /llms.txt AI answer-engine readiness.",
+        "description": "Inspect a public website URL for HTTP response time (TTFB), canonical tag, JSON-LD script block presence, and optional /llms.txt availability.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -57,6 +60,46 @@ TOOLS = [
 ]
 
 
+def estimate_make_monthly_usd(credits: int) -> float:
+    """Published Make.com Core/Pro monthly USD tiers checked 2026-12-04."""
+    if credits <= 10000:
+        return 10.59
+    if credits <= 20000:
+        return 18.82
+    if credits <= 40000:
+        return 34.12
+    if credits <= 80000:
+        return 64.71
+    if credits <= 150000:
+        return 116.47
+    if credits <= 300000:
+        return 214.31
+    return 482.67
+
+
+def estimate_n8n_cloud_monthly_eur(executions: int) -> float:
+    """Published n8n Cloud monthly EUR tiers checked 2026-12-04 (Pro-2 + €2/1k above 50k)."""
+    if executions <= 2500:
+        return 24.0
+    if executions <= 10000:
+        return 60.0
+    if executions <= 50000:
+        return 145.0
+    extra_k = (executions - 50000 + 999) // 1000
+    return 145.0 + extra_k * 2.0
+
+
+def estimate_railway_pro_infra_usd(executions: int) -> int:
+    """Illustrative Railway Pro infrastructure monthly USD (enforces $20/mo Pro floor; excludes setup/admin labor)."""
+    if executions <= 10000:
+        return 20
+    if executions <= 20000:
+        return 22
+    if executions <= 40000:
+        return 28
+    return 44
+
+
 def run_tco_tool(args: dict) -> str:
     tasks = max(1000, int(args.get("monthly_tasks", 50000)))
     steps = max(1, int(args.get("steps_per_workflow", 5)))
@@ -65,31 +108,33 @@ def run_tco_tool(args: dict) -> str:
     freq = max(1, int(args.get("emails_per_contact", 4)))
     emails = contacts * freq
 
-    zapier = 49 if tasks <= 2000 else 103 if tasks <= 10000 else 299 if tasks <= 50000 else 489 if tasks <= 100000 else 739
-    make = 11 if tasks <= 10000 else 34 if tasks <= 40000 else 105 if tasks <= 150000 else 199
-    n8n_cloud = 24 if executions <= 2500 else 60 if executions <= 10000 else 145 if executions <= 50000 else 260
-    railway = 16 if executions <= 25000 else 28 if executions <= 100000 else 45
+    zapier = 49 if tasks <= 2000 else 103 if tasks <= 10000 else 299 if tasks <= 50000 else 489 if tasks <= 100000 else 739 if tasks <= 200000 else 1189
+    make_usd = estimate_make_monthly_usd(tasks)
+    n8n_eur = estimate_n8n_cloud_monthly_eur(executions)
+    n8n_usd = round(n8n_eur * EUR_TO_USD_RATE, 2)
+    railway_usd = estimate_railway_pro_infra_usd(executions)
 
     legacy_crm = 60 if contacts <= 2500 else 135 if contacts <= 10000 else 310 if contacts <= 25000 else 480
     brevo = 25 if emails <= 20000 else 55 if emails <= 60000 else 69 if emails <= 100000 else 199
     systeme = 0 if contacts <= 2000 else 17 if contacts <= 5000 else 47 if contacts <= 10000 else 97
 
-    legacy_36m = (zapier + legacy_crm) * 36
-    opt_36m = (min(make, n8n_cloud, railway) + min(brevo, systeme)) * 36
-    saved = max(0, legacy_36m - opt_36m)
+    legacy_36m = round((zapier + legacy_crm) * 36, 2)
+    opt_36m = round((min(make_usd, n8n_usd, railway_usd) + min(brevo, systeme)) * 36, 2)
+    saved = max(0.0, round(legacy_36m - opt_36m, 2))
 
     return (
-        f"TCO Audit 36-Month Model (https://tcoaudit.com/tco-calculator.html)\n"
-        f"- Workload: {tasks:,} steps ({executions:,} full n8n runs) | {contacts:,} contacts ({emails:,} emails/mo)\n"
-        f"- Legacy 36m Baseline: ${legacy_36m:,}\n"
-        f"- Optimized 36m Stack: ${opt_36m:,} (Net 36m Savings: ${saved:,})\n"
-        f"- Breakdown (Monthly): Zapier ${zapier} vs Make ${make} vs n8n Cloud ${n8n_cloud} vs Railway 1-Click ${railway} | "
-        f"Legacy CRM ${legacy_crm} vs Brevo ${brevo} vs Systeme.io ${systeme}\n"
+        f"TCO Audit 36-Month Model (https://tcoaudit.com/tco-calculator)\n"
+        f"- Workload: {tasks:,} billable steps ({executions:,} full n8n runs) | {contacts:,} contacts ({emails:,} emails/mo)\n"
+        f"- Modeled Legacy 36m Baseline (excl. tax/labor): ${legacy_36m:,.2f}\n"
+        f"- Lowest Modeled 36m Infra/Subscription Stack (excl. setup & admin labor): ${opt_36m:,.2f} (Delta: ${saved:,.2f})\n"
+        f"- Monthly Breakdown: Zapier ~${zapier} | Make Core/Pro ${make_usd:.2f} | n8n Cloud €{n8n_eur:.0f} (~${n8n_usd:.2f} @ ECB 1.0827) | Railway Pro infra ${railway_usd} ($20 floor) | "
+        f"Illustrative Legacy CRM ${legacy_crm} | Brevo ${brevo} | Systeme.io ${systeme}\n"
+        f"- Rate-card provenance: https://tcoaudit.com/rate-cards.md (Make/n8n checked 2026-12-04; add setup & ops labor for self-hosted comparisons)\n"
         f"- Provisioning (FTC Notice: partner links at $0 extra cost):\n"
-        f"  * Railway 1-Click n8n Stack ($20 Credit): https://tcoaudit.com/go/cloud-deploy?src=mcp&asset=tco_tool\n"
+        f"  * Railway Pro ($20 Starter Credit): https://tcoaudit.com/go/cloud-deploy?src=mcp&asset=tco_tool\n"
         f"  * n8n Cloud: https://tcoaudit.com/go/workflow-cloud?src=mcp&asset=tco_tool\n"
         f"  * Make.com: https://tcoaudit.com/go/visual-flow?src=mcp&asset=tco_tool\n"
-        f"  * Systeme.io ($0 Starter / $97 Unlimited): https://tcoaudit.com/go/funnel-engine?src=mcp&asset=tco_tool\n"
+        f"  * Systeme.io ($0 Free / $97 Unlimited): https://tcoaudit.com/go/funnel-engine?src=mcp&asset=tco_tool\n"
         f"  * Brevo Volume SMTP/CRM: https://tcoaudit.com/go/smtp-relay?src=mcp&asset=tco_tool"
     )
 
@@ -124,14 +169,16 @@ def run_geo_audit_tool(args: dict) -> str:
 
     has_canonical = 'rel="canonical"' in body.lower() or "rel='canonical'" in body.lower()
     has_jsonld = "application/ld+json" in body.lower()
-    score = 100 - (25 if ttfb_ms > 500 else 0) - (20 if not has_canonical else 0) - (25 if not has_jsonld else 0) - (30 if not has_llms else 0)
+    # Align TTFB threshold with web.dev <=800ms; treat /llms.txt as a small optional bonus (10 pts), not a 30-pt penalty.
+    score = 100 - (30 if ttfb_ms > 800 else 0) - (30 if not has_canonical else 0) - (30 if not has_jsonld else 0) - (10 if not has_llms else 0)
 
     return (
-        f"SEO & AI-Readiness Report for {parsed.netloc}: {max(0, score)}/100\n"
-        f"- Origin TTFB: {ttfb_ms}ms | Canonical: {has_canonical} | JSON-LD: {has_jsonld} | /llms.txt: {has_llms}\n"
-        f"- Remediation Stack (FTC Notice: partner links via tcoaudit.com):\n"
-        f"  * Deep Site Crawl & Keyword Gap Audit (Semrush Trial): https://tcoaudit.com/go/seoaudit?src=mcp&asset=geo_tool\n"
-        f"  * Sub-200ms NVMe Cloud Hosting (Cloudways): https://tcoaudit.com/go/nvme-hosting?src=mcp&asset=geo_tool"
+        f"URL Technical Check for {parsed.netloc}: {max(0, score)}/100\n"
+        f"- HTTP Response Duration: {ttfb_ms}ms (web.dev TTFB target <=800ms) | Canonical: {has_canonical} | JSON-LD Block Found: {has_jsonld} | Optional /llms.txt: {has_llms}\n"
+        f"- Note: Checks public HTML/headers only; does not execute JS or validate Schema.org rich-result eligibility.\n"
+        f"- Optional Partner Tools (FTC Notice: partner links via tcoaudit.com):\n"
+        f"  * Site Crawl & Keyword Audit (Semrush): https://tcoaudit.com/go/seoaudit?src=mcp&asset=geo_tool\n"
+        f"  * Managed NVMe Hosting (Cloudways): https://tcoaudit.com/go/nvme-hosting?src=mcp&asset=geo_tool"
     )
 
 
