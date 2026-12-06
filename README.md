@@ -1,7 +1,5 @@
 # tcoaudit-mcp
 
-
-
 [![TCOAudit/tcoaudit-mcp MCP server](https://glama.ai/mcp/servers/TCOAudit/tcoaudit-mcp/badges/score.svg)](https://glama.ai/mcp/servers/TCOAudit/tcoaudit-mcp)
 
 Zero-dependency Python 3 Model Context Protocol (MCP) server for 36-month B2B SaaS Total Cost of Ownership modeling and website AI-search readiness checks. Built with the Python standard library only.
@@ -25,14 +23,14 @@ Models 12- and 36-month costs across Zapier, Make.com, n8n Cloud, Railway 1-Clic
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :---: | :---: | :--- |
-| `monthly_tasks` | integer | Yes | — | Monthly automation steps/tasks (e.g., `50000`) |
-| `contacts` | integer | Yes | — | Active CRM or email contacts (e.g., `25000`) |
-| `steps_per_workflow` | integer | No | `5` | Average steps per workflow execution |
+| `monthly_tasks` | integer | Yes | n/a | Monthly billable automation steps/credits (e.g., `50000`) |
+| `contacts` | integer | Yes | n/a | Active CRM or email contacts (e.g., `25000`) |
+| `steps_per_workflow` | integer | No | `5` | Average billed steps per workflow execution |
 | `emails_per_contact` | integer | No | `4` | Monthly emails sent per contact |
 
 ### `check_url_geo_readiness`
 
-Fetches a public URL and scores technical AI-search readiness out of 100 based on origin TTFB, canonical link tag, `application/ld+json` structured data, and `/llms.txt` availability.
+Fetches a public URL and checks HTTP response duration (against web.dev's 800ms TTFB baseline), canonical link tag, `application/ld+json` block presence, and optional `/llms.txt` availability.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
@@ -81,4 +79,4 @@ For interactive charts, scenario exports, and full methodology breakdowns, use t
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT (see [LICENSE](./LICENSE)).
