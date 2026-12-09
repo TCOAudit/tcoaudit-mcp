@@ -30,7 +30,7 @@ Models 12- and 36-month costs across Zapier, Make.com, n8n Cloud, Railway 1-Clic
 
 ### `check_url_geo_readiness`
 
-Fetches a public URL and checks HTTP response duration (against web.dev's 800ms TTFB baseline), canonical link tag, `application/ld+json` block presence, and optional `/llms.txt` availability.
+Fetches a public URL and checks time to response headers (a TTFB proxy scored against an 800 ms threshold), canonical link tag, `application/ld+json` block presence, and optional `/llms.txt` availability.
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :---: | :--- |

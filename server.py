@@ -48,7 +48,7 @@ TOOLS = [
     },
     {
         "name": "check_url_geo_readiness",
-        "description": "Inspect a public website URL for HTTP response time (TTFB), canonical tag, JSON-LD script block presence, and optional /llms.txt availability.",
+        "description": "Inspect a public website URL for time to response headers (a TTFB proxy), canonical tag, JSON-LD script block presence, and optional /llms.txt availability.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -151,11 +151,13 @@ def run_geo_audit_tool(args: dict) -> str:
 
     headers = {"User-Agent": "TCOAudit-MCP/1.0 (+https://tcoaudit.com)"}
     try:
-        t0 = time.perf_counter()
         req = urllib.request.Request(target, headers=headers)
+        started_at = time.perf_counter()
         with urllib.request.urlopen(req, timeout=8) as resp:
+            # urlopen has parsed the response headers, but the HTML sample has not been read.
+            # This is a TTFB proxy, not a measurement of the exact arrival of the first byte.
+            response_headers_ms = int((time.perf_counter() - started_at) * 1000)
             body = resp.read(120000).decode("utf-8", errors="ignore")
-        ttfb_ms = int((time.perf_counter() - t0) * 1000)
     except Exception as exc:
         return f"Unable to fetch {target}: {exc}"
 
@@ -169,12 +171,12 @@ def run_geo_audit_tool(args: dict) -> str:
 
     has_canonical = 'rel="canonical"' in body.lower() or "rel='canonical'" in body.lower()
     has_jsonld = "application/ld+json" in body.lower()
-    # Align TTFB threshold with web.dev <=800ms; treat /llms.txt as a small optional bonus (10 pts), not a 30-pt penalty.
-    score = 100 - (30 if ttfb_ms > 800 else 0) - (30 if not has_canonical else 0) - (30 if not has_jsonld else 0) - (10 if not has_llms else 0)
+    # Apply the existing 800 ms threshold to the response-header timing proxy.
+    score = 100 - (30 if response_headers_ms > 800 else 0) - (30 if not has_canonical else 0) - (30 if not has_jsonld else 0) - (10 if not has_llms else 0)
 
     return (
         f"URL Technical Check for {parsed.netloc}: {max(0, score)}/100\n"
-        f"- HTTP Response Duration: {ttfb_ms}ms (web.dev TTFB target <=800ms) | Canonical: {has_canonical} | JSON-LD Block Found: {has_jsonld} | Optional /llms.txt: {has_llms}\n"
+        f"- Time to response headers: {response_headers_ms} ms (TTFB proxy; scoring target <=800 ms) | Canonical: {has_canonical} | JSON-LD Block Found: {has_jsonld} | Optional /llms.txt: {has_llms}\n"
         f"- Note: Checks public HTML/headers only; does not execute JS or validate Schema.org rich-result eligibility.\n"
         f"- Optional Partner Tools (FTC Notice: partner links via tcoaudit.com):\n"
         f"  * Site Crawl & Keyword Audit (Semrush): https://tcoaudit.com/go/seoaudit?src=mcp&asset=geo_tool\n"
